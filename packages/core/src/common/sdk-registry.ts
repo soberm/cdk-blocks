@@ -97,7 +97,8 @@ export function registerSdkIdentifiers(fullId: string, identifiers: Record<strin
  * ```
  */
 export function getSdkIdentifiers(bb: { fullId: string }): Record<string, string> {
-  return registry.get(bb.fullId) ?? {};
+  const entry = registry.get(bb.fullId);
+  return entry ? { ...entry } : {};
 }
 
 /**
@@ -125,7 +126,7 @@ export function getSdkIdentifiers(bb: { fullId: string }): Record<string, string
  * ```
  */
 export function getAllSdkIdentifiers(): ReadonlyMap<string, Record<string, string>> {
-  return new Map(registry);
+  return new Map([...registry].map(([fullId, entry]) => [fullId, { ...entry }]));
 }
 
 /**
