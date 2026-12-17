@@ -45,7 +45,7 @@ const agent = new Agent(scope, id, config)
 | `resume(channelId, responses, options?)` | `Promise<void>` | Resume an interrupted agent with user responses. Chunks publish to the same channel. |
 | `createConversationId(userId)` | `Promise<string>` | Generate a new conversation ID (UUID). |
 | `getConversation(id, { userId, limit? })` | `Promise<Message[]>` | Get messages in a conversation, oldest first. `{ limit }` returns only the most recent N, still oldest first; a `limit` of 0 or less returns `[]`, and a `limit` that isn't an integer throws `AgentErrors.InvalidUsage`. Empty unless `userId` owns the conversation. |
-| `listConversations(userId)` | `Promise<Conversation[]>` | List the conversations a user owns, newest-updated first. |
+| `listConversations(userId, { limit? })` | `Promise<Conversation[]>` | List the conversations a user owns, newest-updated first. `{ limit }` returns only the most recent N; a `limit` of 0 or less returns `[]`, and a `limit` that isn't an integer throws `AgentErrors.InvalidUsage`. |
 | `deleteConversation(id, userId)` | `Promise<void>` | Delete a conversation and its session data. The final chunk each of its turns recorded for `complete()` is not deleted: it expires on its own (see [Headless Usage](#headless-usage-no-ui)). |
 | `getPendingInterrupts(conversationId, { userId })` | `Promise<Array<...>>` | Get unanswered interrupts (for reload support). Empty unless `userId` owns the conversation. |
 | `getChannel(channelId, { userId })` | `Promise<RealtimeChannel>` | Get a Realtime channel for subscribing to chunks. It carries only `userId`'s turns, and its token authorizes this channel only, not sub-channels under it. See [Authorization](#authorization). |
@@ -147,6 +147,7 @@ A `bedrock` model without a `modelId` and a model with an unknown `provider` fai
 - On an `inferenceOnly` agent with `sessionScope: 'user'` (the default): `stream()`, `resume()` or `getChannel()` is called without a `userId`.
 - On an `inferenceOnly` agent with `sessionScope: 'shared'`: `resume()` with nonempty `responses`. Empty `responses` are rejected first with `InterruptRequired`.
 - `stream()`, `resume()` or `getChannel()` is called with a `userId` that can't be encoded into a channel key (an unpaired surrogate), or with a `channelId` and `userId` that don't form a valid Realtime channel name (an empty, `.` or `..` segment, or a leading or trailing `/`).
+- `getConversation()` or `listConversations()` is called with a `limit` that isn't an integer (`1.5`, `NaN`, `Infinity`).
 - `chat.subscribe()` of `createChat` is called without a `channelId` before a conversation exists.
 
 ## Authorization
@@ -302,7 +303,7 @@ user → interrupt → approval → tool-call → tool-result → assistant
 
 #### Conversation records and naming
 
-`listConversations(userId)` returns `Conversation` records (newest-updated first):
+`listConversations(userId, { limit? })` returns `Conversation` records (newest-updated first). Pass `{ limit: N }` to cap the result at the N most recently updated conversations; omit `limit` to return all:
 
 ```typescript
 interface Conversation {
