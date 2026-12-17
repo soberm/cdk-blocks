@@ -15,6 +15,7 @@ export type {
 	MetricResolution,
 	ExternalMetricsRef,
 	MetricsEmitter,
+	TimeOptions,
 } from './types.js';
 import { BB_NAME } from './version.js';
 
@@ -61,4 +62,5 @@ export class Metrics extends Scope {
 	emitBatch(..._args: unknown[]): never { return synthGuard('Metrics', 'emitBatch'); }
 	flush(..._args: unknown[]): never { return synthGuard('Metrics', 'flush'); }
 	child(..._args: unknown[]): never { return synthGuard('Metrics', 'child'); }
+	time(..._args: unknown[]): never { return synthGuard('Metrics', 'time'); }
 }

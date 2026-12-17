@@ -5,7 +5,7 @@
 // Provides a no-op implementation that silently drops all metric emissions.
 
 import { externalMetricsRef } from './from-existing.js';
-import type { EmitOptions, MetricDatum, ExternalMetricsRef, MetricsEmitter } from './types.js';
+import type { EmitOptions, MetricDatum, ExternalMetricsRef, MetricsEmitter, TimeOptions } from './types.js';
 
 export { MetricsErrors } from './errors.js';
 export type {
@@ -16,6 +16,7 @@ export type {
 	MetricResolution,
 	ExternalMetricsRef,
 	MetricsEmitter,
+	TimeOptions,
 } from './types.js';
 
 export class Metrics implements MetricsEmitter {
@@ -24,6 +25,9 @@ export class Metrics implements MetricsEmitter {
 	emitBatch(_metrics: MetricDatum[]): void {}
 	flush(): void {}
 	child(_dimensions: Record<string, string>): MetricsEmitter { return new Metrics(); }
+	async time<T>(_name: string, fn: () => T | Promise<T>, _options?: TimeOptions): Promise<T> {
+		return fn();
+	}
 	static fromExisting(namespace: string): ExternalMetricsRef {
 		return externalMetricsRef(namespace);
 	}

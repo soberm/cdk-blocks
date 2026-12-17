@@ -894,3 +894,77 @@ describe('value and unit validation', () => {
 		assert.strictEqual(Object.getOwnPropertyDescriptor(doc, '__proto__')?.value, 5);
 	});
 });
+
+// ── time() ──────────────────────────────────────────────────────────────────
+
+describe('time()', () => {
+	test('resolved async function: emits duration with unit Milliseconds and returns result', async () => {
+		const m = new Metrics(fakeScope, 'app', { namespace: 'Test/NS' });
+		const result = await m.time('ChargeCardDuration', async () => 'receipt');
+		assert.strictEqual(result, 'receipt');
+		assert.strictEqual(stdoutLines.length, 1);
+		const doc = getEmfDoc();
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Name, 'ChargeCardDuration');
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Unit, 'Milliseconds');
+		assert.ok(typeof doc.ChargeCardDuration === 'number' && doc.ChargeCardDuration >= 0);
+	});
+
+	test('rejected async function: emits duration and rethrows the error unchanged', async () => {
+		const m = new Metrics(fakeScope, 'app');
+		const originalError = new Error('payment failed');
+		await assert.rejects(
+			() => m.time('ChargeCardDuration', async () => { throw originalError; }),
+			(err: Error) => err === originalError,
+		);
+		assert.strictEqual(stdoutLines.length, 1);
+		const doc = getEmfDoc();
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Name, 'ChargeCardDuration');
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Unit, 'Milliseconds');
+	});
+
+	test('sync function: emits duration and returns result', async () => {
+		const m = new Metrics(fakeScope, 'app');
+		const result = await m.time('SyncOp', () => 42);
+		assert.strictEqual(result, 42);
+		assert.strictEqual(stdoutLines.length, 1);
+		const doc = getEmfDoc();
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Name, 'SyncOp');
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Unit, 'Milliseconds');
+	});
+
+	test('child emitter: merges its dimensions into the duration metric', async () => {
+		const m = new Metrics(fakeScope, 'app', {
+			defaultDimensions: { service: 'orders' },
+		});
+		const child = m.child({ endpoint: '/charge' });
+		await child.time('ChargeCardDuration', async () => 'ok');
+		assert.strictEqual(stdoutLines.length, 1);
+		const doc = getEmfDoc();
+		assert.strictEqual(doc.service, 'orders');
+		assert.strictEqual(doc.endpoint, '/charge');
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Unit, 'Milliseconds');
+	});
+
+	test('options.dimensions are merged into the duration metric', async () => {
+		const m = new Metrics(fakeScope, 'app', {
+			defaultDimensions: { service: 'orders' },
+		});
+		await m.time('ChargeCardDuration', async () => 'ok', { dimensions: { region: 'us-east-1' } });
+		const doc = getEmfDoc();
+		assert.strictEqual(doc.service, 'orders');
+		assert.strictEqual(doc.region, 'us-east-1');
+	});
+
+	test('sync function that throws: emits duration and rethrows the error unchanged', async () => {
+		const m = new Metrics(fakeScope, 'app');
+		const err = new Error('sync boom');
+		await assert.rejects(
+			() => m.time('SyncOp', () => { throw err; }),
+			(e: Error) => e === err,
+		);
+		assert.strictEqual(stdoutLines.length, 1);
+		const doc = getEmfDoc();
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Name, 'SyncOp');
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Unit, 'Milliseconds');
+	});
+});

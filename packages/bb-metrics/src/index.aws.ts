@@ -11,6 +11,7 @@ import type {
 	MetricResolution,
 	ExternalMetricsRef,
 	MetricsEmitter,
+	TimeOptions,
 } from './types.js';
 import { externalMetricsRef } from './from-existing.js';
 import { BB_NAME, BB_VERSION } from './version.js';
@@ -36,6 +37,7 @@ export type {
 	MetricResolution,
 	ExternalMetricsRef,
 	MetricsEmitter,
+	TimeOptions,
 } from './types.js';
 
 // ── Metrics (AWS runtime via EMF) ───────────────────────────────────────────
@@ -173,6 +175,28 @@ export class Metrics extends Scope implements MetricsEmitter {
 	flush(): void {}
 
 	/**
+	 * Measure how long an async (or sync) function takes and emit its duration
+	 * in milliseconds under `name` with unit `Milliseconds`.
+	 *
+	 * The metric is emitted even when `fn` throws or rejects, and the error is
+	 * rethrown unchanged. `options.dimensions` are merged on top of the instance's
+	 * `defaultDimensions`, just like `emit()`.
+	 *
+	 * @param name - Metric name for the duration data point.
+	 * @param fn - Function to time (sync or async).
+	 * @param options - Optional dimensions for the duration metric.
+	 * @returns A Promise that resolves to `fn`'s return value.
+	 *
+	 * @example
+	 * ```typescript
+	 * const receipt = await metrics.time('ChargeCardDuration', () => chargeCard(order));
+	 * ```
+	 */
+	async time<T>(name: string, fn: () => T | Promise<T>, options?: TimeOptions): Promise<T> {
+		return timeHelper(this, name, fn, options);
+	}
+
+	/**
 	 * Create a child Metrics emitter with inherited namespace and dimensions.
 	 * The child merges the provided dimensions on top of the parent's defaults.
 	 *
@@ -237,6 +261,36 @@ class ChildMetrics implements MetricsEmitter {
 			{ ...this.defaultDimensions, ...dimensions },
 			this.log,
 		);
+	}
+
+	async time<T>(name: string, fn: () => T | Promise<T>, options?: TimeOptions): Promise<T> {
+		return timeHelper(this, name, fn, options);
+	}
+}
+
+// ── time() helper ───────────────────────────────────────────────────────────
+
+/**
+ * Module-level helper shared by `Metrics.time()` and `ChildMetrics.time()`.
+ * Wraps the `emit()` call in its own try/catch so that a failure inside `emit()`
+ * (e.g. an invalid metric name or dimension) never silently replaces an error
+ * thrown by `fn()`.
+ */
+async function timeHelper<T>(
+	emitter: { emit(name: string, value: number, options?: EmitOptions): void },
+	name: string,
+	fn: () => T | Promise<T>,
+	options?: TimeOptions,
+): Promise<T> {
+	const start = Date.now();
+	try {
+		return await fn();
+	} finally {
+		try {
+			emitter.emit(name, Date.now() - start, { unit: 'Milliseconds', dimensions: options?.dimensions });
+		} catch {
+			// Don't let an emit failure mask fn()'s original error
+		}
 	}
 }
 
