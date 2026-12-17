@@ -215,7 +215,7 @@ export interface AgentConfig<TContext = DefaultToolContext> {
 	 * - `'token'`: publish every text delta immediately
 	 * - `'block'` (default): buffer text and publish when a full content block completes
 	 * - `'sentence'`: buffer text and publish whenever the buffer ends a sentence (`.`, `!`, or `?`
-	 *   followed by whitespace); remaining text is published when the content block ends.
+	 *   followed by a space or tab); remaining text is published when the content block ends.
 	 *   The total text received by the client is identical to the other modes.
 	 *   A good middle ground between `'token'` (many tiny messages) and `'block'` (one large message).
 	 */
