@@ -115,6 +115,39 @@ function validateCap(name: string, value: number | false | undefined): void {
 }
 
 /**
+ * Splits `buffer + incoming` into complete sentences and a remainder.
+ *
+ * A sentence boundary is a `.`, `!`, or `?` followed by whitespace (space, tab,
+ * or newline). Each returned sentence includes the boundary character and the
+ * whitespace that followed it. The remainder is whatever comes after the last
+ * boundary (or the whole text when no boundary is found). The concatenation of
+ * all returned sentences plus the remainder equals `buffer + incoming` exactly.
+ *
+ * Used by the `'sentence'` streaming mode. Exported so both the mock and AWS
+ * runtime share the same chunking code, and so unit tests can verify it directly.
+ *
+ * @param buffer - text buffered from previous deltas (may be empty)
+ * @param incoming - the new text delta to append
+ * @returns `{ sentences, remainder }` where `sentences.join('') + remainder === buffer + incoming`
+ */
+export function sentenceChunker(buffer: string, incoming: string): { sentences: string[]; remainder: string } {
+	const text = buffer + incoming;
+	const sentences: string[] = [];
+	let lastEnd = 0;
+	// Use a fresh regex exec loop so we find every boundary in the combined text.
+	const re = /[.!?]\s/g;
+	let match = re.exec(text);
+	while (match !== null) {
+		// The sentence ends after the boundary char + the whitespace char (match.index + 2).
+		const end = match.index + 2;
+		sentences.push(text.slice(lastEnd, end));
+		lastEnd = end;
+		match = re.exec(text);
+	}
+	return { sentences, remainder: text.slice(lastEnd) };
+}
+
+/**
  * Flattens the deepest diagnostic fields out of an error's `cause` chain for structured
  * logging. An error may wrap its real cause one or more levels deep (e.g. Strands wraps a
  * raw AWS error as `SessionError('…', { cause })`), and `.cause` / `$metadata` are often
@@ -575,7 +608,7 @@ export class AgentBase<TContext = DefaultToolContext> extends Scope {
 		let interrupted = false;
 		// toolUseIds of calls a hook cancelled before they ran (see the BeforeToolCallEvent branch).
 		const cancelledToolUseIds = new Set<string>();
-		const isBlockMode = this.config.streamingMode !== 'token';
+		const streamingMode = this.config.streamingMode ?? 'block';
 
 		// Determine input: resume with responses or initial message
 		const input = interruptResponses
@@ -591,12 +624,21 @@ export class AgentBase<TContext = DefaultToolContext> extends Scope {
 				if (event instanceof ModelStreamUpdateEvent) {
 					if (event.event.type === 'modelContentBlockDeltaEvent' && event.event.delta.type === 'textDelta') {
 						fullText += event.event.delta.text;
-						if (isBlockMode) {
-							blockBuffer += event.event.delta.text;
-						} else {
+						if (streamingMode === 'token') {
 							await this.rt.publish('chunks', channelId, { type: 'text-delta', text: event.event.delta.text });
+						} else if (streamingMode === 'sentence') {
+							// Sentence mode: publish complete sentences immediately, buffer remainder.
+							const { sentences, remainder } = sentenceChunker(blockBuffer, event.event.delta.text);
+							for (const sentence of sentences) {
+								await this.rt.publish('chunks', channelId, { type: 'text-delta', text: sentence });
+							}
+							blockBuffer = remainder;
+						} else {
+							// Block mode (default): accumulate the whole block.
+							blockBuffer += event.event.delta.text;
 						}
-					} else if (isBlockMode && event.event.type === 'modelContentBlockStopEvent' && blockBuffer) {
+					} else if (streamingMode !== 'token' && event.event.type === 'modelContentBlockStopEvent' && blockBuffer) {
+						// Flush remaining buffer (the incomplete sentence or partial block) when the block ends.
 						await this.rt.publish('chunks', channelId, { type: 'text-delta', text: blockBuffer });
 						blockBuffer = '';
 					}

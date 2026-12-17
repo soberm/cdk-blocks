@@ -15,7 +15,7 @@ import type { AgentStreamChunk, DefaultToolContext, ModelConfig } from './types.
 import { agentErrorFromChunk, classifyModelAccessError, persistedTurnError, rowContinuesTurn, walkCauseChain } from './errors.js';
 import { SIMULATE_MODEL_ACCESS_DENIED } from './providers/throwing.js';
 import { CannedProvider } from './providers/canned.js';
-import { AgentBase, type AgentTurnPayload } from './agent.js';
+import { AgentBase, type AgentTurnPayload, sentenceChunker } from './agent.js';
 import { checkModelHealth } from './model-factory.js';
 import { _setMantleResolverForTest } from './mantle.js';
 import { z } from 'zod';
@@ -2355,6 +2355,98 @@ describe('CannedProvider', () => {
 		Reflect.set(config, 'provider', 'throwing');
 		return config;
 	}
+
+	// ── sentenceChunker unit tests ──────────────────────────────────────────
+
+	describe('sentenceChunker', () => {
+		test('splits a multi-sentence string into one chunk per sentence', () => {
+			const { sentences, remainder } = sentenceChunker('', 'Hello. How are you? I am fine! Great.');
+			assert.deepStrictEqual(sentences, ['Hello. ', 'How are you? ', 'I am fine! ']);
+			assert.strictEqual(remainder, 'Great.');
+		});
+
+		test('text without a sentence boundary goes to the remainder', () => {
+			const { sentences, remainder } = sentenceChunker('', 'No sentence end here');
+			assert.deepStrictEqual(sentences, []);
+			assert.strictEqual(remainder, 'No sentence end here');
+		});
+
+		test('joined chunks equal the full text', () => {
+			const full = 'First sentence. Second sentence! Third? And a tail';
+			const { sentences, remainder } = sentenceChunker('', full);
+			assert.strictEqual(sentences.join('') + remainder, full);
+		});
+
+		test('carries the buffer over when boundaries span two deltas', () => {
+			// First delta: 'Hello.' — no whitespace yet, no boundary
+			const r1 = sentenceChunker('', 'Hello.');
+			assert.deepStrictEqual(r1.sentences, []);
+			assert.strictEqual(r1.remainder, 'Hello.');
+
+			// Second delta: ' World.' — the space completes the first sentence boundary
+			const r2 = sentenceChunker(r1.remainder, ' World.');
+			assert.deepStrictEqual(r2.sentences, ['Hello. ']);
+			assert.strictEqual(r2.remainder, 'World.');
+		});
+
+		test('publishes the remainder when the block ends (no sentence boundary)', () => {
+			// Simulate the end-of-block flush: a final push with no new text
+			const r1 = sentenceChunker('', 'No boundary');
+			assert.deepStrictEqual(r1.sentences, []);
+			assert.strictEqual(r1.remainder, 'No boundary');
+			// At block end the caller publishes `remainder` as-is — no further chunking needed.
+			assert.strictEqual(r1.remainder.length > 0, true);
+		});
+	});
+
+	// ── sentence streaming mode integration test ───────────────────────────
+
+	test('sentence mode publishes one chunk per sentence and flushes the remainder', async () => {
+		const scope = new Scope('test-sentence');
+		const agent = new Agent(scope, 'snt', {
+			systemPrompt: 'test',
+			// Provide a canned response that contains multiple sentences separated by ". "
+			// so the canned provider emits them as a stream of small tokens and sentence
+			// boundaries appear mid-stream.
+			model: {
+				deployed: { provider: 'canned', cannedResponses: { hello: 'First sentence. Second sentence! Third?' } },
+				local: { provider: 'canned', cannedResponses: { hello: 'First sentence. Second sentence! Third?' } },
+			},
+			streamingMode: 'sentence',
+		});
+		const chunks: AgentStreamChunk[] = [];
+		const result = await agent.stream('hello', { userId: 'test-user' });
+		const ch = await result.channel;
+		const sub = ch.subscribe((chunk: AgentStreamChunk) => { chunks.push(chunk); });
+		const done = await result.complete();
+		sub.unsubscribe();
+
+		const textChunks = chunks.filter(c => c.type === 'text-delta');
+		// The two completed sentences each produce one chunk; the final fragment
+		// (no trailing whitespace) is flushed at block end as a third chunk.
+		assert.ok(textChunks.length >= 2, `expected ≥2 text-delta chunks, got ${textChunks.length}`);
+		// The concatenation of all text-delta texts must equal the full response.
+		const joined = textChunks.map(c => c.type === 'text-delta' ? c.text : '').join('');
+		assert.strictEqual(joined, done.type === 'done' ? done.text : '', 'joined chunks must equal the full response text');
+	});
+
+	test('sentence mode joined chunks equal the full response text (completeness)', async () => {
+		const scope = new Scope('test-sentence-complete');
+		const agent = new Agent(scope, 'sntc', {
+			systemPrompt: 'test',
+			model: { deployed: { provider: 'canned' }, local: { provider: 'canned' } },
+			streamingMode: 'sentence',
+		});
+		const chunks: AgentStreamChunk[] = [];
+		const result = await agent.stream('hello', { userId: 'test-user' });
+		const ch = await result.channel;
+		const sub = ch.subscribe((chunk: AgentStreamChunk) => { chunks.push(chunk); });
+		const done = await result.complete();
+		sub.unsubscribe();
+
+		const joined = chunks.filter(c => c.type === 'text-delta').map(c => c.type === 'text-delta' ? c.text : '').join('');
+		assert.strictEqual(joined, done.type === 'done' ? done.text : '', 'sentence mode: joined text-delta chunks must equal the done.text');
+	});
 
 	test("a Bedrock model-access refusal publishes an actionable error chunk tagged ModelUnavailable", async () => {
 		const scope = new Scope('test-model-access-chunk');
