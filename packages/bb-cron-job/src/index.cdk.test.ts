@@ -25,7 +25,7 @@ import { ContainerCompute } from '@aws-cdk-blocks/bb-container-compute/cdk';
 import { LambdaCompute } from '@aws-cdk-blocks/bb-lambda-compute/cdk';
 import { isBlocksError } from '@aws-cdk-blocks/core';
 import { sanitizeConfigKey } from '@aws-cdk-blocks/core/bb-utils';
-import { BlocksPresets, BlocksStack, Scope, getRegisteredConfigValue } from '@aws-cdk-blocks/core/cdk';
+import { BlocksPresets, BlocksStack, getRegisteredConfigValue, Scope } from '@aws-cdk-blocks/core/cdk';
 import type { DefaultComputeFactory } from '@aws-cdk-blocks/core/cdk/internal';
 import { assertEveryRoleBoundedAndReported, ComputeBase, GUARD_BOUNDARY } from '@aws-cdk-blocks/core/cdk/internal';
 import * as cdk from 'aws-cdk-lib';
@@ -175,6 +175,32 @@ describe('CronJob synth-time schedule validation', () => {
 		assert.throws(
 			() => new CronJob(scoped, 'job', { schedule: 'rate(5 minutes)', handler: async () => {} }),
 			(e: unknown) => isBlocksError(e, CronJobErrors.UnsupportedCompute),
+		);
+	});
+
+	// crontab aliases: each alias is accepted at synth and the CfnSchedule carries the
+	// translated cron expression (not the alias itself, which EventBridge cannot parse).
+	for (const [alias, expected] of [
+		['@hourly', 'cron(0 * * * ? *)'],
+		['@daily', 'cron(0 0 * * ? *)'],
+		['@weekly', 'cron(0 0 ? * 1 *)'],
+		['@monthly', 'cron(0 0 1 * ? *)'],
+	] as const) {
+		test(`${alias} is accepted at synth and synthesizes scheduleExpression="${expected}"`, async () => {
+			const stack = await makeStack(`CronAlias${alias.slice(1)}`);
+			assert.doesNotThrow(() => new CronJob(stack, 'job', { schedule: alias, handler: async () => {} }));
+			const template = Template.fromStack(stack);
+			template.hasResourceProperties('AWS::Scheduler::Schedule', {
+				ScheduleExpression: expected,
+			});
+		});
+	}
+
+	test('@yearly is rejected at synth with InvalidSchedule', async () => {
+		const stack = await makeStack('CronAliasYearly');
+		assert.throws(
+			() => new CronJob(stack, 'job', { schedule: '@yearly', handler: async () => {} }),
+			(e: unknown) => isBlocksError(e, CronJobErrors.InvalidSchedule),
 		);
 	});
 });

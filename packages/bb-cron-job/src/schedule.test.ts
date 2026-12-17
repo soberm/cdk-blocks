@@ -1,8 +1,8 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, test } from 'node:test';
 import assert from 'node:assert';
+import { describe, test } from 'node:test';
 import { CronJob, CronJobErrors } from './index.mock.js';
 import type { CronFields, CronSchedule } from './schedule.js';
 
@@ -12,8 +12,12 @@ import type { CronFields, CronSchedule } from './schedule.js';
 const fakeScope = {
 	_id: 'test',
 	_children: [] as any[],
-	addChild(c: any) { this._children.push(c); },
-	get fullId() { return 'test'; },
+	addChild(c: any) {
+		this._children.push(c);
+	},
+	get fullId() {
+		return 'test';
+	},
 } as any;
 
 function opts(schedule: string) {
@@ -30,35 +34,35 @@ describe('parseSchedule – rate expressions', () => {
 	test('rate(30 seconds) throws — seconds not supported by EventBridge', () => {
 		assert.throws(
 			() => new CronJob(fakeScope, 'sec', opts('rate(30 seconds)')),
-			(err: Error) => err.name === CronJobErrors.InvalidSchedule
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
 		);
 	});
 
 	test('rate(1 second) throws — seconds not supported', () => {
 		assert.throws(
 			() => new CronJob(fakeScope, 'sec1', opts('rate(1 second)')),
-			(err: Error) => err.name === CronJobErrors.InvalidSchedule
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
 		);
 	});
 
 	test('rate(1 minutes) throws — plural with value 1', () => {
 		assert.throws(
 			() => new CronJob(fakeScope, 'plural1', opts('rate(1 minutes)')),
-			(err: Error) => err.name === CronJobErrors.InvalidSchedule
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
 		);
 	});
 
 	test('rate(1 hours) throws — plural with value 1', () => {
 		assert.throws(
 			() => new CronJob(fakeScope, 'plural1h', opts('rate(1 hours)')),
-			(err: Error) => err.name === CronJobErrors.InvalidSchedule
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
 		);
 	});
 
 	test('rate(5 minute) throws — singular with value > 1', () => {
 		assert.throws(
 			() => new CronJob(fakeScope, 'sing5', opts('rate(5 minute)')),
-			(err: Error) => err.name === CronJobErrors.InvalidSchedule
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
 		);
 	});
 
@@ -90,6 +94,90 @@ describe('parseSchedule – rate expressions', () => {
 	test('rate(7 days) is valid', () => {
 		const job = new CronJob(fakeScope, 'r7d', opts('rate(7 days)'));
 		assert.ok(job);
+	});
+});
+
+describe('parseSchedule – crontab aliases', () => {
+	// @hourly → cron(0 * * * ? *): minute 0 of every hour
+	test('@hourly is valid and resolves to minute=0, every hour', () => {
+		const fields = cronFields('hourly', '@hourly');
+		assert.deepStrictEqual(fields.minute, [0]);
+		assert.deepStrictEqual(
+			fields.hour,
+			[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+		);
+		assert.deepStrictEqual(
+			fields.dayOfMonth,
+			[
+				1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+				29, 30, 31,
+			],
+		);
+		assert.deepStrictEqual(fields.dayOfWeek, []);
+	});
+
+	test('@hourly fields match the equivalent cron expression', () => {
+		assert.deepStrictEqual(cronFields('h1', '@hourly'), cronFields('h2', 'cron(0 * * * ? *)'));
+	});
+
+	// @daily → cron(0 0 * * ? *): every day at 00:00
+	test('@daily is valid and resolves to minute=0, hour=0, every day', () => {
+		const fields = cronFields('daily', '@daily');
+		assert.deepStrictEqual(fields.minute, [0]);
+		assert.deepStrictEqual(fields.hour, [0]);
+		assert.deepStrictEqual(fields.dayOfWeek, []);
+	});
+
+	test('@daily fields match the equivalent cron expression', () => {
+		assert.deepStrictEqual(cronFields('d1', '@daily'), cronFields('d2', 'cron(0 0 * * ? *)'));
+	});
+
+	// @weekly → cron(0 0 ? * 1 *): every Sunday at 00:00
+	test('@weekly is valid and resolves to Sunday (JS 0) at 00:00', () => {
+		const fields = cronFields('weekly', '@weekly');
+		assert.deepStrictEqual(fields.minute, [0]);
+		assert.deepStrictEqual(fields.hour, [0]);
+		assert.deepStrictEqual(fields.dayOfMonth, []);
+		assert.deepStrictEqual(fields.dayOfWeek, [0]); // 0 = Sunday in JS
+	});
+
+	test('@weekly fields match the equivalent cron expression', () => {
+		assert.deepStrictEqual(cronFields('w1', '@weekly'), cronFields('w2', 'cron(0 0 ? * 1 *)'));
+	});
+
+	// @monthly → cron(0 0 1 * ? *): 1st of every month at 00:00
+	test('@monthly is valid and resolves to day 1 of every month at 00:00', () => {
+		const fields = cronFields('monthly', '@monthly');
+		assert.deepStrictEqual(fields.minute, [0]);
+		assert.deepStrictEqual(fields.hour, [0]);
+		assert.deepStrictEqual(fields.dayOfMonth, [1]);
+		assert.deepStrictEqual(fields.dayOfWeek, []);
+	});
+
+	test('@monthly fields match the equivalent cron expression', () => {
+		assert.deepStrictEqual(cronFields('m1', '@monthly'), cronFields('m2', 'cron(0 0 1 * ? *)'));
+	});
+
+	// Unknown aliases must throw InvalidSchedule
+	test('@yearly throws InvalidSchedule — not a recognised alias', () => {
+		assert.throws(
+			() => new CronJob(fakeScope, 'yearly', opts('@yearly')),
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
+		);
+	});
+
+	test('@reboot throws InvalidSchedule — not a recognised alias', () => {
+		assert.throws(
+			() => new CronJob(fakeScope, 'reboot', opts('@reboot')),
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
+		);
+	});
+
+	test('@HOURLY throws InvalidSchedule — aliases are case-sensitive', () => {
+		assert.throws(
+			() => new CronJob(fakeScope, 'HOURLY', opts('@HOURLY')),
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
+		);
 	});
 });
 
@@ -171,28 +259,28 @@ describe('parseSchedule – cron step expressions', () => {
 	test('cron(30-10/5 * * * ? *) throws — inverted stepped range', () => {
 		assert.throws(
 			() => new CronJob(fakeScope, 'invStep', opts('cron(30-10/5 * * * ? *)')),
-			(err: Error) => err.name === CronJobErrors.InvalidSchedule
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
 		);
 	});
 
 	test('cron(0-100/5 * * * ? *) throws — stepped range exceeds field max', () => {
 		assert.throws(
 			() => new CronJob(fakeScope, 'oobStep', opts('cron(0-100/5 * * * ? *)')),
-			(err: Error) => err.name === CronJobErrors.InvalidSchedule
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
 		);
 	});
 
 	test('cron(30-10 * * * ? *) throws — inverted range', () => {
 		assert.throws(
 			() => new CronJob(fakeScope, 'invRange', opts('cron(30-10 * * * ? *)')),
-			(err: Error) => err.name === CronJobErrors.InvalidSchedule
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
 		);
 	});
 
 	test('cron(100 * * * ? *) throws — minute out of bounds', () => {
 		assert.throws(
 			() => new CronJob(fakeScope, 'oobMin', opts('cron(100 * * * ? *)')),
-			(err: Error) => err.name === CronJobErrors.InvalidSchedule
+			(err: Error) => err.name === CronJobErrors.InvalidSchedule,
 		);
 	});
 });

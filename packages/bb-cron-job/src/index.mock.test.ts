@@ -236,6 +236,90 @@ describe('CronJob mock – schedules that cannot match', () => {
 	});
 });
 
+describe('CronJob mock – crontab alias schedules', () => {
+	beforeEach(() => {
+		mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date('2026-03-01T00:00:00Z') });
+		mock.method(console, 'log', () => {});
+	});
+
+	afterEach(() => {
+		mock.timers.reset();
+		mock.restoreAll();
+	});
+
+	test('@hourly fires at minute 0 of every hour', () => {
+		const fired: string[] = [];
+		new CronJob(fakeScope, 'hourly-alias', {
+			schedule: '@hourly',
+			handler: async (event) => {
+				fired.push(event.scheduledTime);
+			},
+		});
+
+		// Advance 1 minute before the hour: should not fire yet
+		mock.timers.tick(59 * 60_000);
+		assert.deepStrictEqual(fired, []);
+
+		// Advance to 01:00
+		mock.timers.tick(60_000);
+		assert.deepStrictEqual(fired, ['2026-03-01T01:00:00Z']);
+	});
+
+	test('@daily fires every day at 00:00', () => {
+		const fired: string[] = [];
+		new CronJob(fakeScope, 'daily-alias', {
+			schedule: '@daily',
+			handler: async (event) => {
+				fired.push(event.scheduledTime);
+			},
+		});
+
+		// Advance 23 hours: should not fire yet
+		mock.timers.tick(23 * 3_600_000);
+		assert.deepStrictEqual(fired, []);
+
+		// Advance to midnight
+		mock.timers.tick(3_600_000);
+		assert.deepStrictEqual(fired, ['2026-03-02T00:00:00Z']);
+	});
+
+	test('@weekly fires every Sunday at 00:00', () => {
+		// 2026-03-01 is a Sunday: next fire is 2026-03-08
+		const fired: string[] = [];
+		new CronJob(fakeScope, 'weekly-alias', {
+			schedule: '@weekly',
+			handler: async (event) => {
+				fired.push(event.scheduledTime);
+			},
+		});
+
+		// Advance 6 days: not yet Sunday
+		mock.timers.tick(6 * 86_400_000);
+		assert.deepStrictEqual(fired, []);
+
+		// Advance to next Sunday
+		mock.timers.tick(86_400_000);
+		assert.deepStrictEqual(fired, ['2026-03-08T00:00:00Z']);
+	});
+
+	test('@monthly fires on the 1st of every month at 00:00', () => {
+		const fired: string[] = [];
+		new CronJob(fakeScope, 'monthly-alias', {
+			schedule: '@monthly',
+			handler: async (event) => {
+				fired.push(event.scheduledTime);
+			},
+		});
+
+		// 2026-03-01 is the start: advance just past midnight of April 1st
+		const until = new Date('2026-04-02T00:00:00Z').getTime();
+		while (Date.now() < until) {
+			mock.timers.tick(Math.min(86_400_000, until - Date.now()));
+		}
+		assert.deepStrictEqual(fired, ['2026-04-01T00:00:00Z']);
+	});
+});
+
 describe('CronJob mock – daylight saving time', () => {
 	afterEach(() => {
 		mock.timers.reset();
