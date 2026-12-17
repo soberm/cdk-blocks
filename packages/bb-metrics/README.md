@@ -43,9 +43,16 @@ const metrics = new Metrics(scope, id, options?)
 | `emitBatch(metrics)` | `void` | Record multiple metric data points in one EMF document (max 100). |
 | `flush()` | `void` | No-op (EMF writes are immediate). Provided for interface compatibility. |
 | `child(dimensions)` | `MetricsEmitter` | Create a child emitter with inherited namespace and merged dimensions. |
+| `time(name, fn, options?)` | `Promise<T>` | Run `fn`, emit its duration in milliseconds under `name`, and return `fn`'s result. |
 | `Metrics.fromExisting(namespace)` | `ExternalMetricsRef` | Wrap a pre-existing CloudWatch namespace. |
 
-All methods are synchronous: there is nothing to `await`.
+All methods except `time()` are synchronous: there is nothing to `await`.
+
+### TimeOptions
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `dimensions` | `Record<string, string>` | Dimensions to attach to the duration data point (max 30 total including defaults). |
 
 ### Options
 
@@ -127,6 +134,23 @@ requestMetrics.emit('Latency', 35, { unit: 'Milliseconds' });
 ```
 
 Children inherit the parent's namespace and default dimensions, merging their own on top. Children can be nested arbitrarily.
+
+### Timing an Async Function
+
+```typescript
+const receipt = await metrics.time('ChargeCardDuration', () => chargeCard(order));
+```
+
+`time()` runs `fn`, emits its wall-clock duration in milliseconds under `name` with unit `Milliseconds`, and returns `fn`'s result. The duration is emitted even when `fn` throws or rejects, and the error is rethrown unchanged. Works for both sync and async functions.
+
+```typescript
+// With extra dimensions
+const receipt = await metrics.time(
+  'ChargeCardDuration',
+  () => chargeCard(order),
+  { dimensions: { region: 'us-east-1' } },
+);
+```
 
 ### Wrapping an Existing Namespace
 
