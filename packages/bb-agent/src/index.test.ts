@@ -2285,6 +2285,97 @@ describe('CannedProvider', () => {
 		assert.strictEqual((await agent.getConversation(convId, { userId: 'test-user', limit: 1 })).length, 1);
 	});
 
+	// ── listConversations limit ───────────────────────────────────────────────
+
+	test("listConversations with limit smaller than conversation count returns that many conversations", async () => {
+		const scope = new Scope('test-lc-limit-small');
+		const agent = new Agent(scope, 'lclims', { systemPrompt: 'test', model: { deployed: { provider: 'canned' }, local: { provider: 'canned' } } });
+		const userId = 'test-user-lc-small';
+		// Create 3 conversations
+		for (let i = 0; i < 3; i++) {
+			const convId = await agent.createConversationId(userId);
+			const r = await agent.stream(`message ${i}`, { conversationId: convId, userId });
+			await r.complete();
+		}
+		const all = await agent.listConversations(userId);
+		assert.ok(all.length >= 3, 'sanity: should have at least 3 conversations');
+		const limited = await agent.listConversations(userId, { limit: 2 });
+		assert.strictEqual(limited.length, 2, 'limit should cap results');
+		// Should be the most recently updated (the first two in the sorted-by-updatedAt-desc list)
+		assert.strictEqual(limited[0].conversationId, all[0].conversationId, 'first conversation should match');
+		assert.strictEqual(limited[1].conversationId, all[1].conversationId, 'second conversation should match');
+	});
+
+	test("listConversations with limit equal to conversation count returns all conversations", async () => {
+		const scope = new Scope('test-lc-limit-equal');
+		const agent = new Agent(scope, 'lclime', { systemPrompt: 'test', model: { deployed: { provider: 'canned' }, local: { provider: 'canned' } } });
+		const userId = 'test-user-lc-equal';
+		for (let i = 0; i < 2; i++) {
+			const convId = await agent.createConversationId(userId);
+			const r = await agent.stream(`message ${i}`, { conversationId: convId, userId });
+			await r.complete();
+		}
+		const all = await agent.listConversations(userId);
+		const limited = await agent.listConversations(userId, { limit: all.length });
+		assert.strictEqual(limited.length, all.length, 'limit equal to count should return all conversations');
+		assert.deepStrictEqual(limited.map(c => c.conversationId), all.map(c => c.conversationId));
+	});
+
+	test("listConversations with limit larger than conversation count returns all conversations", async () => {
+		const scope = new Scope('test-lc-limit-large');
+		const agent = new Agent(scope, 'lcliml', { systemPrompt: 'test', model: { deployed: { provider: 'canned' }, local: { provider: 'canned' } } });
+		const userId = 'test-user-lc-large';
+		for (let i = 0; i < 2; i++) {
+			const convId = await agent.createConversationId(userId);
+			const r = await agent.stream(`message ${i}`, { conversationId: convId, userId });
+			await r.complete();
+		}
+		const all = await agent.listConversations(userId);
+		assert.ok(all.length >= 2, 'sanity');
+		const limited = await agent.listConversations(userId, { limit: 1000 });
+		assert.strictEqual(limited.length, all.length, 'limit larger than count should return all conversations');
+	});
+
+	test("listConversations with limit 0 returns empty array", async () => {
+		const scope = new Scope('test-lc-limit-zero');
+		const agent = new Agent(scope, 'lclim0', { systemPrompt: 'test', model: { deployed: { provider: 'canned' }, local: { provider: 'canned' } } });
+		const userId = 'test-user-lc-zero';
+		const convId = await agent.createConversationId(userId);
+		const r = await agent.stream('hello', { conversationId: convId, userId });
+		await r.complete();
+		assert.ok((await agent.listConversations(userId)).length > 0, 'sanity: user has conversations');
+		assert.strictEqual((await agent.listConversations(userId, { limit: 0 })).length, 0, 'limit 0 should return an empty array');
+		assert.strictEqual((await agent.listConversations(userId, { limit: -1 })).length, 0, 'negative limit should return an empty array');
+	});
+
+	test("listConversations rejects a limit that is not an integer", async () => {
+		const scope = new Scope('test-lc-limit-int');
+		const agent = new Agent(scope, 'lclimint', { systemPrompt: 'test', model: { deployed: { provider: 'canned' }, local: { provider: 'canned' } } });
+		const userId = 'test-user-lc-int';
+		for (const limit of [1.5, -0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+			await assert.rejects(
+				() => agent.listConversations(userId, { limit }),
+				(err: any) => err.name === AgentErrors.InvalidUsage && /limit/.test(err.message),
+				`limit ${limit} should throw InvalidUsage`,
+			);
+		}
+	});
+
+	test("listConversations without limit behaves as before", async () => {
+		const scope = new Scope('test-lc-no-limit');
+		const agent = new Agent(scope, 'lcnolim', { systemPrompt: 'test', model: { deployed: { provider: 'canned' }, local: { provider: 'canned' } } });
+		const userId = 'test-user-lc-nolim';
+		for (let i = 0; i < 2; i++) {
+			const convId = await agent.createConversationId(userId);
+			const r = await agent.stream(`message ${i}`, { conversationId: convId, userId });
+			await r.complete();
+		}
+		const withoutOptions = await agent.listConversations(userId);
+		const withUndefinedLimit = await agent.listConversations(userId, { limit: undefined });
+		assert.ok(withoutOptions.length >= 2, 'should return all conversations without limit');
+		assert.strictEqual(withUndefinedLimit.length, withoutOptions.length, 'passing undefined limit is same as omitting options');
+	});
+
 	test("token mode publishes multiple chunks", async () => {
 		const scope = new Scope('test-token');
 		const agent = new Agent(scope, 'tok', { systemPrompt: 'test', model: { deployed: { provider: 'canned' }, local: { provider: 'canned' } }, streamingMode: 'token' });

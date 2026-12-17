@@ -1294,14 +1294,31 @@ export class AgentBase<TContext = DefaultToolContext> extends Scope {
 		return interrupts.filter(i => !approvedIds.has(i.id));
 	}
 
-	/** List all conversations for a user. */
-	async listConversations(userId: string): Promise<Conversation[]> {
+	/**
+	 * List conversations for a user, newest-updated first.
+	 *
+	 * @param options.limit - Maximum number of (most recent) conversations to return.
+	 *   A `limit` of `0` or any negative value returns an empty array. Omit `limit` to
+	 *   return all conversations. Throws `AgentErrors.InvalidUsage` when `limit` is not
+	 *   an integer (a fraction, `NaN` or `Infinity`).
+	 */
+	async listConversations(userId: string, options?: { limit?: number }): Promise<Conversation[]> {
 		if (!this.conversations) throw blocksAgentError(AgentErrors.PersistenceRequired, 'listConversations() requires persistence. Set inferenceOnly: false (default).');
+		// A conversation count must be an integer. Reject fractions, NaN and Infinity so a
+		// caller can't silently get more (or fewer) conversations than intended.
+		if (options?.limit !== undefined && !Number.isInteger(options.limit)) {
+			throw blocksAgentError(AgentErrors.InvalidUsage, `listConversations() limit must be an integer, got ${String(options.limit)}. Omit limit to return all conversations.`);
+		}
+		// A limit of 0 or less means "zero conversations".
+		if (options?.limit !== undefined && options.limit <= 0) return [];
 		const result: Conversation[] = [];
 		for await (const { value: item } of this.conversations.query({ where: { userId: { equals: userId } } })) {
 			result.push({ conversationId: item.conversationId, name: item.name, createdAt: item.createdAt, updatedAt: item.updatedAt });
 		}
-		return result.sort((a, b) => b.updatedAt - a.updatedAt);
+		const sorted = result.sort((a, b) => b.updatedAt - a.updatedAt);
+		// Apply limit after sort so we return the most recently updated conversations.
+		if (options?.limit !== undefined) return sorted.slice(0, options.limit);
+		return sorted;
 	}
 
 	/** Get messages in a conversation (for frontend display).
