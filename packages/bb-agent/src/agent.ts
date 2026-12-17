@@ -117,11 +117,19 @@ function validateCap(name: string, value: number | false | undefined): void {
 /**
  * Splits `buffer + incoming` into complete sentences and a remainder.
  *
- * A sentence boundary is a `.`, `!`, or `?` followed by whitespace (space, tab,
- * or newline). Each returned sentence includes the boundary character and the
- * whitespace that followed it. The remainder is whatever comes after the last
- * boundary (or the whole text when no boundary is found). The concatenation of
- * all returned sentences plus the remainder equals `buffer + incoming` exactly.
+ * A sentence boundary is a `.`, `!`, or `?` followed by a space or tab
+ * (`[ \t]`). Newlines are intentionally excluded so that markdown lists or
+ * code-block lines (e.g. `"1. First item\n2. Second item"`) are not split at
+ * the newline. Each returned sentence includes the boundary character and the
+ * whitespace character that followed it. The remainder is whatever comes after
+ * the last boundary (or the whole text when no boundary is found). The
+ * concatenation of all returned sentences plus the remainder equals
+ * `buffer + incoming` exactly.
+ *
+ * **Heuristic limitations**: this is a simple punctuation-based splitter. It
+ * will split on abbreviations (`"Dr. Smith"`, `"e.g. something"`) and on each
+ * dot of an ellipsis (`"..."`). Callers should set accurate expectations with
+ * end-users rather than relying on this for linguistically perfect boundaries.
  *
  * Used by the `'sentence'` streaming mode. Exported so both the mock and AWS
  * runtime share the same chunking code, and so unit tests can verify it directly.
@@ -135,11 +143,14 @@ export function sentenceChunker(buffer: string, incoming: string): { sentences: 
 	const sentences: string[] = [];
 	let lastEnd = 0;
 	// Use a fresh regex exec loop so we find every boundary in the combined text.
-	const re = /[.!?]\s/g;
+	// Restrict whitespace to space/tab only — newlines would cause false splits on
+	// markdown lists and code-block lines.
+	const re = /[.!?][ \t]/g;
 	let match = re.exec(text);
 	while (match !== null) {
-		// The sentence ends after the boundary char + the whitespace char (match.index + 2).
-		const end = match.index + 2;
+		// Use match[0].length so the offset is always derived from the actual match,
+		// not a magic constant — safe against future regex changes.
+		const end = match.index + match[0].length;
 		sentences.push(text.slice(lastEnd, end));
 		lastEnd = end;
 		match = re.exec(text);

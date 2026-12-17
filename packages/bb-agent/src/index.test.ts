@@ -2393,9 +2393,16 @@ describe('CannedProvider', () => {
 			// Simulate the end-of-block flush: a final push with no new text
 			const r1 = sentenceChunker('', 'No boundary');
 			assert.deepStrictEqual(r1.sentences, []);
+			// The remainder carries the full input — the caller publishes it as-is at block end.
 			assert.strictEqual(r1.remainder, 'No boundary');
-			// At block end the caller publishes `remainder` as-is — no further chunking needed.
-			assert.strictEqual(r1.remainder.length > 0, true);
+		});
+
+		test('flushed sentence boundary followed by trailing whitespace leaves an empty remainder', () => {
+			// 'Hello. ' — the period+space is a boundary, so the sentence is flushed immediately
+			// and nothing is left over.
+			const { sentences, remainder } = sentenceChunker('', 'Hello. ');
+			assert.deepStrictEqual(sentences, ['Hello. ']);
+			assert.strictEqual(remainder, '');
 		});
 	});
 
@@ -2426,7 +2433,7 @@ describe('CannedProvider', () => {
 		// (no trailing whitespace) is flushed at block end as a third chunk.
 		assert.ok(textChunks.length >= 2, `expected ≥2 text-delta chunks, got ${textChunks.length}`);
 		// The concatenation of all text-delta texts must equal the full response.
-		const joined = textChunks.map(c => c.type === 'text-delta' ? c.text : '').join('');
+		const joined = textChunks.map(c => (c as { type: 'text-delta'; text: string }).text).join('');
 		assert.strictEqual(joined, done.type === 'done' ? done.text : '', 'joined chunks must equal the full response text');
 	});
 
@@ -2444,7 +2451,7 @@ describe('CannedProvider', () => {
 		const done = await result.complete();
 		sub.unsubscribe();
 
-		const joined = chunks.filter(c => c.type === 'text-delta').map(c => c.type === 'text-delta' ? c.text : '').join('');
+		const joined = chunks.filter(c => c.type === 'text-delta').map(c => (c as { type: 'text-delta'; text: string }).text).join('');
 		assert.strictEqual(joined, done.type === 'done' ? done.text : '', 'sentence mode: joined text-delta chunks must equal the done.text');
 	});
 
