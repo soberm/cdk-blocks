@@ -193,12 +193,7 @@ export class Metrics extends Scope implements MetricsEmitter {
 	 * ```
 	 */
 	async time<T>(name: string, fn: () => T | Promise<T>, options?: TimeOptions): Promise<T> {
-		const start = Date.now();
-		try {
-			return await fn();
-		} finally {
-			this.emit(name, Date.now() - start, { unit: 'Milliseconds', dimensions: options?.dimensions });
-		}
+		return timeHelper(this, name, fn, options);
 	}
 
 	/**
@@ -269,11 +264,32 @@ class ChildMetrics implements MetricsEmitter {
 	}
 
 	async time<T>(name: string, fn: () => T | Promise<T>, options?: TimeOptions): Promise<T> {
-		const start = Date.now();
+		return timeHelper(this, name, fn, options);
+	}
+}
+
+// ── time() helper ───────────────────────────────────────────────────────────
+
+/**
+ * Module-level helper shared by `Metrics.time()` and `ChildMetrics.time()`.
+ * Wraps the `emit()` call in its own try/catch so that a failure inside `emit()`
+ * (e.g. an invalid metric name or dimension) never silently replaces an error
+ * thrown by `fn()`.
+ */
+async function timeHelper<T>(
+	emitter: { emit(name: string, value: number, options?: EmitOptions): void },
+	name: string,
+	fn: () => T | Promise<T>,
+	options?: TimeOptions,
+): Promise<T> {
+	const start = Date.now();
+	try {
+		return await fn();
+	} finally {
 		try {
-			return await fn();
-		} finally {
-			this.emit(name, Date.now() - start, { unit: 'Milliseconds', dimensions: options?.dimensions });
+			emitter.emit(name, Date.now() - start, { unit: 'Milliseconds', dimensions: options?.dimensions });
+		} catch {
+			// Don't let an emit failure mask fn()'s original error
 		}
 	}
 }

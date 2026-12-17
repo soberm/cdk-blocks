@@ -954,4 +954,17 @@ describe('time()', () => {
 		assert.strictEqual(doc.service, 'orders');
 		assert.strictEqual(doc.region, 'us-east-1');
 	});
+
+	test('sync function that throws: emits duration and rethrows the error unchanged', async () => {
+		const m = new Metrics(fakeScope, 'app');
+		const err = new Error('sync boom');
+		await assert.rejects(
+			() => m.time('SyncOp', () => { throw err; }),
+			(e: Error) => e === err,
+		);
+		assert.strictEqual(stdoutLines.length, 1);
+		const doc = getEmfDoc();
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Name, 'SyncOp');
+		assert.strictEqual(doc._aws.CloudWatchMetrics[0].Metrics[0].Unit, 'Milliseconds');
+	});
 });
