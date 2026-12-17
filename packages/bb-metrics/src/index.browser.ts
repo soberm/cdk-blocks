@@ -25,7 +25,9 @@ export class Metrics implements MetricsEmitter {
 	emitBatch(_metrics: MetricDatum[]): void {}
 	flush(): void {}
 	child(_dimensions: Record<string, string>): MetricsEmitter { return new Metrics(); }
-	async time<T>(_name: string, fn: () => T | Promise<T>, _options?: TimeOptions): Promise<T> { return fn(); }
+	async time<T>(_name: string, fn: () => T | Promise<T>, _options?: TimeOptions): Promise<T> {
+		return fn();
+	}
 	static fromExisting(namespace: string): ExternalMetricsRef {
 		return externalMetricsRef(namespace);
 	}

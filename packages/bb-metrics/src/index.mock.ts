@@ -23,4 +23,5 @@ export type {
 	MetricResolution,
 	ExternalMetricsRef,
 	MetricsEmitter,
+	TimeOptions,
 } from './types.js';

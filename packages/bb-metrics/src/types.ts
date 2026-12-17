@@ -127,6 +127,19 @@ export interface ExternalMetricsRef {
 }
 
 /**
+ * Options for the `time()` helper.
+ * Accepts the same dimensions as `emit()` — no unit or resolution because
+ * `time()` always emits with unit `Milliseconds` and standard resolution.
+ */
+export interface TimeOptions {
+	/**
+	 * Dimensions to attach to the duration metric (max 30 total including defaults).
+	 * Merged with `defaultDimensions` — per-call dimensions take precedence.
+	 */
+	dimensions?: Record<string, string>;
+}
+
+/**
  * A child metrics instance with inherited dimensions and namespace.
  * Provides the same metric emission methods but is not a Scope node.
  */
@@ -135,4 +148,5 @@ export interface MetricsEmitter {
 	emitBatch(metrics: MetricDatum[]): void;
 	flush(): void;
 	child(dimensions: Record<string, string>): MetricsEmitter;
+	time<T>(name: string, fn: () => T | Promise<T>, options?: TimeOptions): Promise<T>;
 }
