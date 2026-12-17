@@ -61,4 +61,18 @@ export interface ChildLogger {
 	warn(message: string, context?: Record<string, unknown>): void;
 	error(message: string, context?: Record<string, unknown>): void;
 	child(context: Record<string, unknown>): ChildLogger;
+	/**
+	 * Returns `true` when messages at `level` will be emitted; `false` when they
+	 * will be silently dropped because `level` is below the configured minimum.
+	 * Use this to skip building expensive context objects when the level is off:
+	 *
+	 * ```ts
+	 * if (log.isLevelEnabled('debug')) {
+	 *   log.debug('cache state', { entries: dumpCache() });
+	 * }
+	 * ```
+	 *
+	 * A child logger answers with its parent's configured level.
+	 */
+	isLevelEnabled(level: LogLevel): boolean;
 }

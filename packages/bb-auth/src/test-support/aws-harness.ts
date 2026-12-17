@@ -101,6 +101,7 @@ export function captureLogger(): { logger: ChildLogger; entries: LogEntry[] } {
 			warn: at('warn'),
 			error: at('error'),
 			child: (context) => make({ ...base, ...context }),
+			isLevelEnabled: () => true,
 		};
 	};
 	return { logger: make({}), entries };

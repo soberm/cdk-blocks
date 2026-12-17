@@ -36,6 +36,7 @@ function recorder(): { warnings: string[]; logger: ChildLogger } {
 			warnings.push(message);
 		},
 		child: () => logger,
+		isLevelEnabled: () => true,
 	};
 	return { warnings, logger };
 }

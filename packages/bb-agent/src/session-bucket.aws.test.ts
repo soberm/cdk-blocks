@@ -64,6 +64,7 @@ function noopLog(): ChildLogger {
 		warn() {},
 		error() {},
 		child: () => log,
+		isLevelEnabled: () => true,
 	};
 	return log;
 }

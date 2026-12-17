@@ -1,16 +1,16 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Scope } from '@aws-cdk-blocks/core';
-import { Logger } from './index.mock.js';
 import { Logger as AwsLogger } from './index.aws.js';
+import { Logger } from './index.mock.js';
+import { buildEntry, processValue, safeStringify, shouldLog } from './serializer.js';
 import type { LogEntry, LoggingOptions } from './types.js';
-import { shouldLog, buildEntry, processValue, safeStringify } from './serializer.js';
 import { BB_NAME, BB_VERSION } from './version.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -479,7 +479,10 @@ describe('serialization safety', () => {
 		log.info('shared', { list: Array.from({ length: 10 }, () => o) });
 		const entry = getStdoutEntry();
 		const list = entry.list as unknown[];
-		assert.deepStrictEqual(list.slice(0, 8), Array.from({ length: 8 }, () => ({ x: 1 })));
+		assert.deepStrictEqual(
+			list.slice(0, 8),
+			Array.from({ length: 8 }, () => ({ x: 1 })),
+		);
 		assert.deepStrictEqual(list.slice(8), ['[Repeated]', '[Repeated]']);
 	});
 
@@ -586,14 +589,25 @@ describe('processValue', () => {
 
 describe('safeStringify', () => {
 	test('stringifies simple objects', () => {
-		const result = safeStringify({ level: 'info', message: 'test', timestamp: '2024-01-01T00:00:00.000Z', logger: 'x' });
+		const result = safeStringify({
+			level: 'info',
+			message: 'test',
+			timestamp: '2024-01-01T00:00:00.000Z',
+			logger: 'x',
+		});
 		const parsed = JSON.parse(result);
 		assert.strictEqual(parsed.level, 'info');
 		assert.strictEqual(parsed.message, 'test');
 	});
 
 	test('handles BigInt', () => {
-		const result = safeStringify({ level: 'info', message: 'x', timestamp: '2024-01-01T00:00:00.000Z', logger: 'x', val: BigInt(123) } as any);
+		const result = safeStringify({
+			level: 'info',
+			message: 'x',
+			timestamp: '2024-01-01T00:00:00.000Z',
+			logger: 'x',
+			val: BigInt(123),
+		} as any);
 		const parsed = JSON.parse(result);
 		assert.strictEqual(parsed.val, '123');
 	});
@@ -739,7 +753,7 @@ describe('telemetry registration', () => {
 		new Logger(fakeScope, 'logger');
 		const { blocks, customBlocksCount } = Scope.getRegisteredBlocks();
 		assert.deepStrictEqual(
-			blocks.filter(b => b.name === BB_NAME),
+			blocks.filter((b) => b.name === BB_NAME),
 			[{ name: BB_NAME, version: BB_VERSION }],
 		);
 		assert.strictEqual(customBlocksCount, 0, 'must not be filtered out as an unnamed custom block');
@@ -748,9 +762,79 @@ describe('telemetry registration', () => {
 	test('a child logger does not register a second time', () => {
 		const logger = new Logger(fakeScope, 'logger');
 		logger.child({ requestId: 'r-1' });
-		assert.strictEqual(
-			Scope.getRegisteredBlocks().blocks.filter(b => b.name === BB_NAME).length,
-			1,
-		);
+		assert.strictEqual(Scope.getRegisteredBlocks().blocks.filter((b) => b.name === BB_NAME).length, 1);
+	});
+});
+
+// ── isLevelEnabled ───────────────────────────────────────────────────────────
+
+describe('isLevelEnabled', () => {
+	test('returns true for the configured level', () => {
+		const log = new Logger(fakeScope, 'app', { level: 'warn' });
+		assert.strictEqual(log.isLevelEnabled('warn'), true);
+	});
+
+	test('returns true for levels above the configured level', () => {
+		const log = new Logger(fakeScope, 'app', { level: 'warn' });
+		assert.strictEqual(log.isLevelEnabled('error'), true);
+	});
+
+	test('returns false for levels below the configured level', () => {
+		const log = new Logger(fakeScope, 'app', { level: 'warn' });
+		assert.strictEqual(log.isLevelEnabled('debug'), false);
+		assert.strictEqual(log.isLevelEnabled('info'), false);
+	});
+
+	test('default level is info — debug returns false, info returns true', () => {
+		const log = new Logger(fakeScope, 'app');
+		assert.strictEqual(log.isLevelEnabled('debug'), false);
+		assert.strictEqual(log.isLevelEnabled('info'), true);
+		assert.strictEqual(log.isLevelEnabled('warn'), true);
+		assert.strictEqual(log.isLevelEnabled('error'), true);
+	});
+
+	test('debug level enables all levels', () => {
+		const log = new Logger(fakeScope, 'app', { level: 'debug' });
+		assert.strictEqual(log.isLevelEnabled('debug'), true);
+		assert.strictEqual(log.isLevelEnabled('info'), true);
+		assert.strictEqual(log.isLevelEnabled('warn'), true);
+		assert.strictEqual(log.isLevelEnabled('error'), true);
+	});
+
+	test('error level only enables error', () => {
+		const log = new Logger(fakeScope, 'app', { level: 'error' });
+		assert.strictEqual(log.isLevelEnabled('debug'), false);
+		assert.strictEqual(log.isLevelEnabled('info'), false);
+		assert.strictEqual(log.isLevelEnabled('warn'), false);
+		assert.strictEqual(log.isLevelEnabled('error'), true);
+	});
+
+	test('child logger answers with the parent configured level', () => {
+		const log = new Logger(fakeScope, 'app', { level: 'warn' });
+		const child = log.child({ requestId: 'r-1' });
+		assert.strictEqual(child.isLevelEnabled('debug'), false);
+		assert.strictEqual(child.isLevelEnabled('info'), false);
+		assert.strictEqual(child.isLevelEnabled('warn'), true);
+		assert.strictEqual(child.isLevelEnabled('error'), true);
+	});
+
+	test('nested child logger also answers with the root level', () => {
+		const log = new Logger(fakeScope, 'app', { level: 'error' });
+		const child = log.child({ a: 1 }).child({ b: 2 });
+		assert.strictEqual(child.isLevelEnabled('warn'), false);
+		assert.strictEqual(child.isLevelEnabled('error'), true);
+	});
+
+	test('isLevelEnabled matches actual emit behaviour', () => {
+		const log = new Logger(fakeScope, 'app', { level: 'info' });
+		// When isLevelEnabled returns false, emitting should produce no output.
+		assert.strictEqual(log.isLevelEnabled('debug'), false);
+		log.debug('should not appear');
+		assert.strictEqual(stdoutLines.length, 0);
+
+		// When isLevelEnabled returns true, emitting should produce output.
+		assert.strictEqual(log.isLevelEnabled('info'), true);
+		log.info('should appear');
+		assert.strictEqual(stdoutLines.length, 1);
 	});
 });
