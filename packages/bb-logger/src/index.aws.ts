@@ -1,16 +1,17 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { Scope, registerSdkIdentifiers } from '@aws-cdk-blocks/core';
 import type { ScopeParent } from '@aws-cdk-blocks/core';
-import type { LogLevel, LoggingOptions, ChildLogger } from './types.js';
+import { registerSdkIdentifiers, Scope } from '@aws-cdk-blocks/core';
 import { ChildLoggerImpl, resolveLevel, writeLog } from './emitter.js';
+import { shouldLog } from './serializer.js';
+import type { ChildLogger, LoggingOptions, LogLevel } from './types.js';
 import { BB_NAME, BB_VERSION } from './version.js';
 
 // ── Public types ────────────────────────────────────────────────────────────
 
 export { LoggingErrors } from './errors.js';
-export type { LogLevel, LoggingOptions, LogEntry, ChildLogger } from './types.js';
+export type { ChildLogger, LogEntry, LoggingOptions, LogLevel } from './types.js';
 
 // ── Logger (AWS runtime) ──────────────────────────────────────────────────────────
 
@@ -72,11 +73,11 @@ export class Logger extends Scope implements ChildLogger {
 	}
 
 	child(context: Record<string, unknown>): ChildLogger {
-		return new ChildLoggerImpl(
-			this.loggerName,
-			this.level,
-			{ ...this.defaultContext, ...context },
-		);
+		return new ChildLoggerImpl(this.loggerName, this.level, { ...this.defaultContext, ...context });
+	}
+
+	isLevelEnabled(level: LogLevel): boolean {
+		return shouldLog(level, this.level);
 	}
 
 	private emit(level: LogLevel, message: string, context?: Record<string, unknown>): void {

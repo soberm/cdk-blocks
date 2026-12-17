@@ -9,7 +9,9 @@ export class Logger {
 	info(_message: string, _context?: Record<string, unknown>): void {}
 	warn(_message: string, _context?: Record<string, unknown>): void {}
 	error(_message: string, _context?: Record<string, unknown>): void {}
-	child(_context: Record<string, unknown>): Logger { return new Logger(); }
+	child(_context: Record<string, unknown>): Logger {
+		return new Logger();
+	}
 }
 
 export { LoggingErrors } from './errors.js';

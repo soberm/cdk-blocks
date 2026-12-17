@@ -4849,6 +4849,7 @@ describe('deployed Agent S3Storage region (multi-region)', () => {
 			warn() {},
 			error() {},
 			child: () => log,
+			isLevelEnabled: () => true,
 		};
 		return log;
 	}
@@ -5048,6 +5049,7 @@ describe('deployed Agent S3Storage region (multi-region)', () => {
 					errorCalls.push({ message, context });
 				},
 				child: () => log,
+				isLevelEnabled: () => true,
 			};
 			const bucket = new FileBucket(new Scope('test-s3-logger'), 'sn');
 			const storage = createDeployedSnapshotStorage(bucket, log, missingStorage());
@@ -6567,6 +6569,7 @@ describe('invokeTurn error redaction', () => {
 				errors.push({ message, context });
 			},
 			child: () => log,
+			isLevelEnabled: () => true,
 		};
 		return { log, errors };
 	}

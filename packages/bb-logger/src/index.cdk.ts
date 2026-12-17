@@ -5,6 +5,7 @@ import type { ScopeParent } from '@aws-cdk-blocks/core';
 import { Scope } from '@aws-cdk-blocks/core/cdk';
 import * as cdk from 'aws-cdk-lib';
 import { ChildLoggerImpl, DEFAULT_LOG_LEVEL, resolveLevel, writeLog } from './emitter.js';
+import { shouldLog } from './serializer.js';
 import type { ChildLogger, LoggingOptions, LogLevel } from './types.js';
 import { BB_NAME } from './version.js';
 
@@ -80,11 +81,11 @@ export class Logger extends Scope implements ChildLogger {
 	}
 
 	child(context: Record<string, unknown>): ChildLogger {
-		return new ChildLoggerImpl(
-			this.loggerName,
-			this.level,
-			{ ...this.defaultContext, ...context },
-		);
+		return new ChildLoggerImpl(this.loggerName, this.level, { ...this.defaultContext, ...context });
+	}
+
+	isLevelEnabled(level: LogLevel): boolean {
+		return shouldLog(level, this.level);
 	}
 
 	private emit(level: LogLevel, message: string, context?: Record<string, unknown>): void {

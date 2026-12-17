@@ -40,6 +40,7 @@ log.info(message: string, context?: Record<string, unknown>): void
 log.warn(message: string, context?: Record<string, unknown>): void
 log.error(message: string, context?: Record<string, unknown>): void
 log.child(context: Record<string, unknown>): ChildLogger
+log.isLevelEnabled(level: LogLevel): boolean
 ```
 
 All log methods are **synchronous** (no await needed).
@@ -95,6 +96,20 @@ requestLog.info('Processing request');
 ```
 
 A child's `child()` adds to the inherited context.
+
+### isLevelEnabled
+
+`isLevelEnabled(level: LogLevel): boolean` returns `true` when messages at that level will be emitted — i.e., the level is at or above the configured minimum — and `false` when they would be silently dropped.
+
+Use this to avoid building expensive context objects when a level is off:
+
+```typescript
+if (log.isLevelEnabled('debug')) {
+  log.debug('cache state', { entries: dumpCache() });
+}
+```
+
+A child logger answers with its parent's configured level.
 
 ## Serialization Safety
 

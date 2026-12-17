@@ -8,8 +8,8 @@
  */
 
 import { currentRequestId } from '@aws-cdk-blocks/core/bb-utils';
-import type { LogLevel } from './types.js';
 import { LoggingErrors } from './errors.js';
+import type { LogLevel } from './types.js';
 
 const LEVEL_PRIORITY: Record<LogLevel, number> = {
 	debug: 0,

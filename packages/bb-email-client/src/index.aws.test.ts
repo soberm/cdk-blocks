@@ -468,6 +468,7 @@ function recordingLogger(): { logger: ChildLogger; errors: unknown[] } {
 			errors.push(inspect({ message, context }));
 		},
 		child: () => logger,
+		isLevelEnabled: () => true,
 	};
 	return { logger, errors };
 }

@@ -1,14 +1,14 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import assert from 'node:assert';
+import { AsyncLocalStorage } from 'node:async_hooks';
 /**
  * On AWS, core's Lambda handler runs each invocation with its awsRequestId in
  * the `__BLOCKS_REQUEST_ID_STORE__` store (see core's request-context.ts), and
  * every log line carries it as `awsRequestId`.
  */
 import { test } from 'node:test';
-import assert from 'node:assert';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { buildEntry, safeStringify } from './serializer.js';
 
 // The serializer reads the id through `currentRequestId()` from core's bb-utils,

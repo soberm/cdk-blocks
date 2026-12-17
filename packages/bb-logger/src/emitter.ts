@@ -7,8 +7,8 @@
  * delegate here so logging behaves the same in Lambda, local dev, and `cdk synth`.
  */
 
-import type { ChildLogger, LogLevel } from './types.js';
 import { buildEntry, isLogLevel, shouldLog } from './serializer.js';
+import type { ChildLogger, LogLevel } from './types.js';
 
 /** Level used when `options.level` is omitted or not a known level. */
 export const DEFAULT_LOG_LEVEL: LogLevel = 'info';
@@ -118,11 +118,11 @@ export class ChildLoggerImpl implements ChildLogger {
 	}
 
 	child(context: Record<string, unknown>): ChildLogger {
-		return new ChildLoggerImpl(
-			this.loggerName,
-			this.level,
-			{ ...this.mergedContext, ...context },
-		);
+		return new ChildLoggerImpl(this.loggerName, this.level, { ...this.mergedContext, ...context });
+	}
+
+	isLevelEnabled(level: LogLevel): boolean {
+		return shouldLog(level, this.level);
 	}
 
 	private emit(level: LogLevel, message: string, context?: Record<string, unknown>): void {

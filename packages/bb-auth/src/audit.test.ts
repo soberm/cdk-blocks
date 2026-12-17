@@ -377,6 +377,7 @@ describe('audit: off by default and best-effort', () => {
 			warn: () => {},
 			error: () => {},
 			child: () => throwing,
+			isLevelEnabled: () => true,
 		};
 		const h = makeAuth({ logger: log.logger, audit: throwing });
 		h.native.addUser('alice', 'Passw0rd!');
@@ -397,6 +398,7 @@ describe('audit: off by default and best-effort', () => {
 			warn: () => {},
 			error: () => {},
 			child: () => throwing,
+			isLevelEnabled: () => true,
 		};
 		const h = makeAuth({ audit: throwing });
 		h.native.addUser('alice', 'Passw0rd!');

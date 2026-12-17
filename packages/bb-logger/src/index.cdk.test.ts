@@ -132,7 +132,10 @@ describe('Logger CDK logging during synth', () => {
 			log.info('hidden');
 			log.warn('shown');
 		});
-		assert.deepStrictEqual(stdout.map((e) => e.message), ['shown']);
+		assert.deepStrictEqual(
+			stdout.map((e) => e.message),
+			['shown'],
+		);
 	});
 
 	test('an unknown level (e.g. from config) falls back to info instead of dropping everything', () => {
@@ -145,7 +148,10 @@ describe('Logger CDK logging during synth', () => {
 			log.info('shown');
 			log.error('boom');
 		});
-		assert.deepStrictEqual(stdout.map((e) => e.level), ['warn', 'info']);
+		assert.deepStrictEqual(
+			stdout.map((e) => e.level),
+			['warn', 'info'],
+		);
 		assert.strictEqual(stdout[0].configuredLevel, 'verbose');
 		assert.strictEqual(stderr.length, 1);
 	});
@@ -158,6 +164,23 @@ describe('Logger CDK logging during synth', () => {
 		assert.strictEqual(stdout[0].service, 'api');
 		assert.strictEqual(stdout[0].requestId, 'r1');
 		assert.strictEqual(stdout[0].step, 2);
+	});
+
+	test('isLevelEnabled returns true for the configured level and above, false below', () => {
+		const { parent } = setup();
+		const log = new Logger(parent, 'app', { level: 'warn' });
+		assert.strictEqual(log.isLevelEnabled('debug'), false);
+		assert.strictEqual(log.isLevelEnabled('info'), false);
+		assert.strictEqual(log.isLevelEnabled('warn'), true);
+		assert.strictEqual(log.isLevelEnabled('error'), true);
+	});
+
+	test('isLevelEnabled on a child answers with the parent level', () => {
+		const { parent } = setup();
+		const log = new Logger(parent, 'app', { level: 'warn' });
+		const child = log.child({ requestId: 'r1' });
+		assert.strictEqual(child.isLevelEnabled('info'), false);
+		assert.strictEqual(child.isLevelEnabled('warn'), true);
 	});
 });
 
@@ -177,7 +200,9 @@ describe('Logger CDK unknown-level annotation', () => {
 	test('the JSON warn line still carries defaultContext', () => {
 		const { parent } = setup();
 		const level: LoggingOptions['level'] = JSON.parse('"verbose"');
-		const { stdout } = captureOutput(() => new Logger(parent, 'app', { level, defaultContext: { service: 'api' } }));
+		const { stdout } = captureOutput(
+			() => new Logger(parent, 'app', { level, defaultContext: { service: 'api' } }),
+		);
 		assert.strictEqual(stdout.length, 1);
 		assert.strictEqual(stdout[0].level, 'warn');
 		assert.strictEqual(stdout[0].service, 'api');

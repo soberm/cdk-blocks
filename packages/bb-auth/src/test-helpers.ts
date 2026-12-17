@@ -395,6 +395,7 @@ export function captureLogger(): { logger: ChildLogger; entries: LogEntry[] } {
 		warn: (message, context) => entries.push({ level: 'warn', message, context }),
 		error: (message, context) => entries.push({ level: 'error', message, context }),
 		child: () => make(),
+		isLevelEnabled: () => true,
 	});
 	return { logger: make(), entries };
 }
