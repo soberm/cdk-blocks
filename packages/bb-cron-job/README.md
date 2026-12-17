@@ -63,7 +63,7 @@ import { CronJobErrors } from 'aws-cdk-blocks';
 
 | Constant | `error.name` | Thrown when |
 |----------|--------------|-------------|
-| `CronJobErrors.InvalidSchedule` | `InvalidScheduleExpression` | Construction (local or AWS) or synth: an invalid rate expression, unrecognized expression, cron with the wrong field count, cron where day-of-month and day-of-week are both set or both `?`, or a day-of-month that no listed month has (`cron(0 0 30 2 ? *)`). Other cron field values are left to EventBridge; the local parser also checks the fields it simulates. |
+| `CronJobErrors.InvalidSchedule` | `InvalidScheduleExpression` | Construction (local or AWS) or synth: an invalid rate expression, unrecognised expression (including unrecognised `@` aliases), cron with the wrong field count, cron where day-of-month and day-of-week are both set or both `?`, or a day-of-month that no listed month has (`cron(0 0 30 2 ? *)`). Other cron field values are left to EventBridge; the local parser also checks the fields it simulates. |
 | `CronJobErrors.InvalidTimezone` | `InvalidTimezoneExpression` | Construction (local or AWS) or synth time: `timezone` is empty or not a valid IANA timezone. |
 | `CronJobErrors.ScheduleNotSupported` | `ScheduleNotSupportedInMock` | Local mock only, at construction: a valid cron expression uses `L`, `W` or `#` in a day field. The schedule deploys and runs on AWS; the mock cannot simulate it. |
 | `CronJobErrors.UnsupportedCompute` | `UnsupportedComputeException` | Synth time: the resolved compute is not a serverless or container compute, or belongs to another backend. |
@@ -84,6 +84,19 @@ cron(0 0 1 * ? *)       → first day of every month at midnight
 Use `?` for either day-of-month or day-of-week: exactly one of them must be `?`, so `cron(0 12 * * MON *)` and `cron(0 0 ? * ? *)` are rejected.
 
 Cron expressions are evaluated in `timezone`: `schedule: 'cron(0 9 * * ? *)', timezone: 'America/Los_Angeles'` runs daily at 9:00 AM Pacific.
+
+### Crontab aliases
+
+The four common crontab shortcuts are accepted as `schedule` and translated to their EventBridge cron equivalents before deployment. The translated expression is what every layer — validation, the deployed schedule, the AWS runtime, and the local mock — sees.
+
+| Alias | Equivalent cron | Runs |
+|-------|-----------------|------|
+| `@hourly` | `cron(0 * * * ? *)` | At minute 0 of every hour |
+| `@daily` | `cron(0 0 * * ? *)` | Every day at 00:00 |
+| `@weekly` | `cron(0 0 ? * 1 *)` | Every Sunday at 00:00 |
+| `@monthly` | `cron(0 0 1 * ? *)` | On the 1st of every month at 00:00 |
+
+Other `@` aliases (such as `@yearly`, `@reboot`) are not recognised and throw `CronJobErrors.InvalidSchedule`.
 
 ## Running on its own compute
 

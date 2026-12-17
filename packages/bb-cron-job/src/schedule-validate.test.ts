@@ -11,7 +11,10 @@ describe('validateSchedule (synth-time guard)', () => {
 	// Includes advanced EventBridge cron the mock parser doesn't model (L, W, #, named-day
 	// ranges, a year field). The synth gate must NOT reject these — see DESIGN.md D-CJ-4.
 	const valid = [
-		'rate(1 minute)', 'rate(5 minutes)', 'rate(1 hour)', 'rate(7 days)',
+		'rate(1 minute)',
+		'rate(5 minutes)',
+		'rate(1 hour)',
+		'rate(7 days)',
 		'cron(0 9 * * ? *)',
 		'cron(30 9 ? * MON-FRI *)', // README example (named day range)
 		'cron(0 9 L * ? *)', // L = last day of month
@@ -23,6 +26,11 @@ describe('validateSchedule (synth-time guard)', () => {
 		'cron(0 0 31 1,4 ? *)', // Jan 31 exists, even though Apr 31 does not
 		'cron(0 0 30 FEB-MAR ? *)', // Mar 30 exists
 		'cron(0 9 ? * 6L *)', // L in day-of-week, day-of-month "?"
+		// crontab aliases
+		'@hourly',
+		'@daily',
+		'@weekly',
+		'@monthly',
 	];
 	for (const ok of valid) {
 		test(`accepts valid "${ok}"`, () => {
@@ -37,7 +45,17 @@ describe('validateSchedule (synth-time guard)', () => {
 	// The day-field rules hold for every EventBridge cron: exactly one of day-of-month and
 	// day-of-week is "?", and a plain numeric day-of-month must exist in a listed month.
 	// Observed from Scheduler CreateSchedule (us-east-1, 2026-11-23); see DESIGN.md D-CJ-4.
-	const invalid = ['rate(10 seconds)', 'rate(0 minutes)', 'rate(1 minutes)', 'rate(5 minute)', 'every 5 minutes', 'cron(0 9 * * *)', 'cron(0 9 * * ? * extra)', 'Rate(5 minutes)', 'CRON(0 9 * * ? *)', '',
+	const invalid = [
+		'rate(10 seconds)',
+		'rate(0 minutes)',
+		'rate(1 minutes)',
+		'rate(5 minute)',
+		'every 5 minutes',
+		'cron(0 9 * * *)',
+		'cron(0 9 * * ? * extra)',
+		'Rate(5 minutes)',
+		'CRON(0 9 * * ? *)',
+		'',
 		'cron(0 12 * * MON *)', // both day fields set
 		'cron(0 12 1 * MON *)', // both day fields set
 		'cron(0 9 L * MON *)', // both day fields set, with L
@@ -45,6 +63,8 @@ describe('validateSchedule (synth-time guard)', () => {
 		'cron(0 0 30 2 ? *)', // Feb 30
 		'cron(0 0 30-31 FEB ? *)', // Feb 30-31
 		'cron(0 0 31 4,6,9,11 ? *)', // 31st of 30-day months only
+		'@yearly', // unrecognised alias
+		'@reboot', // unrecognised alias
 	];
 	for (const bad of invalid) {
 		test(`rejects invalid "${bad}" with InvalidScheduleExpression`, () => {
@@ -102,5 +122,10 @@ describe('parseScheduleForMock (local firing) — distinguishes unsupported from
 	test('a schedule the mock CAN model parses fine', () => {
 		assert.doesNotThrow(() => parseScheduleForMock('cron(0 9 ? * MON-FRI *)'));
 		assert.doesNotThrow(() => parseScheduleForMock('rate(5 minutes)'));
+		// crontab aliases resolve to their cron equivalents and parse fine
+		assert.doesNotThrow(() => parseScheduleForMock('@hourly'));
+		assert.doesNotThrow(() => parseScheduleForMock('@daily'));
+		assert.doesNotThrow(() => parseScheduleForMock('@weekly'));
+		assert.doesNotThrow(() => parseScheduleForMock('@monthly'));
 	});
 });

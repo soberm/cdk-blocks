@@ -33,6 +33,36 @@ export type ParsedSchedule = RateSchedule | CronSchedule;
 const RATE_RE = /^rate\((\d+)\s+(minutes?|hours?|days?)\)$/;
 const CRON_RE = /^cron\((.+)\)$/;
 
+/**
+ * crontab-style schedule aliases and the EventBridge cron expressions they map to.
+ * Minute and hour fields are fixed (0 and 0); day fields vary by alias. The day-of-
+ * month / day-of-week pairing follows EventBridge's rule (exactly one is `?`). The
+ * year field is always `*`.
+ *
+ * These are the only recognised aliases; anything else (e.g. `@yearly`, `@reboot`)
+ * throws `CronJobErrors.InvalidSchedule`.
+ */
+const SCHEDULE_ALIASES: Record<string, string> = {
+	'@hourly': 'cron(0 * * * ? *)',
+	'@daily': 'cron(0 0 * * ? *)',
+	'@weekly': 'cron(0 0 ? * 1 *)',
+	'@monthly': 'cron(0 0 1 * ? *)',
+};
+
+/**
+ * If `expr` is a recognised crontab alias (`@hourly`, `@daily`, `@weekly`,
+ * `@monthly`), return the equivalent EventBridge cron expression; otherwise
+ * return `expr` unchanged. The resolved expression is what every layer —
+ * validation, the CDK `CfnSchedule`, the runtime, and the local mock — sees,
+ * so an alias behaves identically to the cron expression it stands for.
+ *
+ * An unrecognised `@` alias is returned as-is and will be rejected by
+ * {@link validateSchedule} / {@link parseSchedule} with `InvalidSchedule`.
+ */
+export function resolveScheduleAlias(expr: string): string {
+	return SCHEDULE_ALIASES[expr] ?? expr;
+}
+
 function scheduleError(expr: string): Error {
 	// Name the actual constraint. A `rate(`-shaped expression that got here failed the
 	// unit/value rules (e.g. the flagship `rate(10 seconds)`), so point at those.
@@ -46,19 +76,23 @@ function scheduleError(expr: string): Error {
  * Parse an EventBridge `rate(...)` or `cron(...)` schedule expression into a
  * structured form, throwing `CronJobErrors.InvalidSchedule` when it is not a
  * valid rate or 6-field AWS cron expression.
+ *
+ * Crontab aliases (`@hourly`, `@daily`, `@weekly`, `@monthly`) are resolved to
+ * their equivalent EventBridge cron expressions before parsing.
  */
 export function parseSchedule(expr: string): ParsedSchedule {
-	const rateMatch = expr.match(RATE_RE);
+	const resolved = resolveScheduleAlias(expr);
+	const rateMatch = resolved.match(RATE_RE);
 	if (rateMatch) {
-		return { type: 'rate', intervalMs: parseRate(rateMatch, expr) };
+		return { type: 'rate', intervalMs: parseRate(rateMatch, resolved) };
 	}
 
-	const cronMatch = expr.match(CRON_RE);
+	const cronMatch = resolved.match(CRON_RE);
 	if (cronMatch) {
-		return { type: 'cron', fields: parseCronFields(cronMatch[1], expr) };
+		return { type: 'cron', fields: parseCronFields(cronMatch[1], resolved) };
 	}
 
-	throw scheduleError(expr);
+	throw scheduleError(resolved);
 }
 
 /**
@@ -71,8 +105,9 @@ export function parseSchedule(expr: string): ParsedSchedule {
  * schedule "invalid".
  */
 export function parseScheduleForMock(expr: string): ParsedSchedule {
+	const resolved = resolveScheduleAlias(expr);
 	try {
-		return parseSchedule(expr);
+		return parseSchedule(resolved);
 	} catch (err) {
 		// Reclassify as "unsupported in mock" ONLY when the parse failure is
 		// attributable to an advanced cron form (L/W/#, year) AND the rest of the
@@ -82,7 +117,7 @@ export function parseScheduleForMock(expr: string): ParsedSchedule {
 		// "will deploy". We test this by normalizing the markers/year to valid
 		// placeholders and re-parsing: if it now parses, the marker was the only
 		// problem; if it still throws, a real field is bad.
-		const normalized = normalizeUnsupportedCron(expr);
+		const normalized = normalizeUnsupportedCron(resolved);
 		if (normalized === null) throw err; // no advanced form → the failure is a genuine error
 		try {
 			parseSchedule(normalized);
@@ -158,33 +193,34 @@ function parseRate(rateMatch: RegExpMatchArray, expr: string): number {
  * accepted or rejected the same way in local dev, at synth and in Lambda.
  */
 export function validateSchedule(expr: string): void {
-	const rateMatch = expr.match(RATE_RE);
+	const resolved = resolveScheduleAlias(expr);
+	const rateMatch = resolved.match(RATE_RE);
 	if (rateMatch) {
-		parseRate(rateMatch, expr); // throws on an invalid rate; interval unused here
+		parseRate(rateMatch, resolved); // throws on an invalid rate; interval unused here
 		return;
 	}
-	const cronMatch = expr.match(CRON_RE);
+	const cronMatch = resolved.match(CRON_RE);
 	if (cronMatch) {
 		// AWS/EventBridge cron is 6 fields: minute hour day-of-month month day-of-week year.
 		const fields = cronMatch[1].trim().split(/\s+/);
-		if (fields.length !== 6) throw scheduleError(expr);
+		if (fields.length !== 6) throw scheduleError(resolved);
 		const [, , dom, month, dow] = fields;
 		// EventBridge rejects a cron that sets both day fields (`* * MON`) or neither (`? * ?`).
 		if ((dom === '?') === (dow === '?')) {
 			throw blocksError(
 				CronJobErrors.InvalidSchedule,
-				`"${expr}" is not a valid schedule — exactly one of day-of-month (3rd field) and day-of-week (5th field) must be "?"`,
+				`"${resolved}" is not a valid schedule — exactly one of day-of-month (3rd field) and day-of-week (5th field) must be "?"`,
 			);
 		}
-		if (dayOfMonthNeverExists(dom, month, expr)) {
+		if (dayOfMonthNeverExists(dom, month, resolved)) {
 			throw blocksError(
 				CronJobErrors.InvalidSchedule,
-				`"${expr}" is not a valid schedule — day-of-month "${dom}" does not exist in month "${month}", so it would never run`,
+				`"${resolved}" is not a valid schedule — day-of-month "${dom}" does not exist in month "${month}", so it would never run`,
 			);
 		}
 		return;
 	}
-	throw scheduleError(expr);
+	throw scheduleError(resolved);
 }
 
 /** Longest each month can be, with February at its leap-year length (so Feb 29 is allowed). */

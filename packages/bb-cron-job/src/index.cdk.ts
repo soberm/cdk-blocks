@@ -14,7 +14,7 @@ import { Queue } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
 import { CronJobErrors } from './errors.js';
 import { CRON_RUNNER_ID, cronRunnerConfigKey, toCronJobEvent } from './runner.js';
-import { validateSchedule, validateTimezone } from './schedule.js';
+import { resolveScheduleAlias, validateSchedule, validateTimezone } from './schedule.js';
 import type { CronJobEvent, CronJobOptions } from './types.js';
 import { BB_NAME } from './version.js';
 
@@ -32,6 +32,10 @@ export class CronJob<T = void> extends Scope {
 		// validation the mock already runs, so local dev and deploy agree.
 		validateSchedule(options.schedule);
 		if (options.timezone !== undefined) validateTimezone(options.timezone);
+
+		// Resolve crontab aliases to their EventBridge cron equivalents so the
+		// CfnSchedule receives a schedule expression EventBridge accepts directly.
+		const scheduleExpression = resolveScheduleAlias(options.schedule);
 
 		// Assign the requested compute (if any) before anything reads `this.compute`;
 		// without one the job runs on its scope's compute (else the default).
@@ -113,7 +117,7 @@ export class CronJob<T = void> extends Scope {
 
 		this.schedule = new scheduler.CfnSchedule(this, 'Schedule', {
 			name: `${this.fullId}`.substring(0, 64),
-			scheduleExpression: options.schedule,
+			scheduleExpression: scheduleExpression,
 			scheduleExpressionTimezone: options.timezone ?? 'UTC',
 			state: options.enabled === false ? 'DISABLED' : 'ENABLED',
 			description: options.description,
