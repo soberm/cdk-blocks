@@ -3,6 +3,8 @@
 
 // Browser stub — Logger is server-side only.
 // Provides a no-op implementation that silently drops all log calls.
+import type { LogLevel } from './types.js';
+
 export class Logger {
 	constructor(..._args: any[]) {}
 	debug(_message: string, _context?: Record<string, unknown>): void {}
@@ -11,6 +13,9 @@ export class Logger {
 	error(_message: string, _context?: Record<string, unknown>): void {}
 	child(_context: Record<string, unknown>): Logger {
 		return new Logger();
+	}
+	isLevelEnabled(_level: LogLevel): boolean {
+		return false;
 	}
 }
 
